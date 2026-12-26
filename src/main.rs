@@ -61,6 +61,7 @@ component Rail inherits Rectangle {
 }
 export component Player inherits Window {
  title: "Loop Music Player";
+ icon: @image-url("assets/loop.png");
  no-frame: true; preferred-width: 244px; preferred-height: (panel == 1 ? 260px : panel == 2 ? 208px : 64px) + (warning == "" ? 0px : 18px); background: #15212a;
  default-font-size: 12px;
  pure callback label(string, bool, float) -> image;
@@ -95,7 +96,8 @@ export component Player inherits Window {
  function set-time(n: int) {minutes = clamp(n,1,1440); save();}
  Rectangle {x: 2px; y: 2px; width: 240px; height: parent.height - 4px; background: #15212a; clip: true; border-radius: 6px;
  Rectangle {y: 0; height: 24px; background: #223745;
- Rectangle {x: 8px; width: 5px; height: 5px; border-radius: 3px; background: root.playing ? #68e1c2 : #90a6b5;}
+ Image {x: 1px; width: 16px; height: 16px; source: @image-url("assets/loop.png");}
+ if root.playing: Rectangle {x: 13px; y: 16px; width: 5px; height: 5px; border-radius: 3px; background: #68e1c2; border-width: 1px; border-color: #223745;}
  Rectangle {x: 18px; width: 174px; height: 22px; clip: true;
  Image {x: -root.scroll-pixels * 1phx; width: root.title-width; height: 22px; source: root.title-image;}
  }
@@ -413,7 +415,7 @@ impl Playback {
     }
 }
 // DWM owns the outer edge. Keep the frameless window unchanged if unsupported.
-fn request_framed_corners(window: &slint::Window) {
+fn apply_window_style(window: &slint::Window) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows_sys::Win32::Graphics::Dwm::*;
     let provider = window.window_handle();
@@ -423,6 +425,32 @@ fn request_framed_corners(window: &slint::Window) {
     let RawWindowHandle::Win32(win) = handle.as_raw() else {
         return;
     };
+    // Set both icon sizes after winit has created the native window.
+    // Shared module resources remain valid for the lifetime of the process.
+    if let Some(module) = win.hinstance {
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        unsafe {
+            for (kind, metric) in [(ICON_BIG, SM_CXICON), (ICON_SMALL, SM_CXSMICON)] {
+                let size = GetSystemMetrics(metric);
+                let icon = LoadImageW(
+                    module.get() as _,
+                    1usize as _,
+                    IMAGE_ICON,
+                    size,
+                    size,
+                    LR_SHARED,
+                );
+                if !icon.is_null() {
+                    SendMessageW(
+                        win.hwnd.get() as _,
+                        WM_SETICON,
+                        kind as usize,
+                        icon as isize,
+                    );
+                }
+            }
+        }
+    }
     let preference = DWMWCP_ROUND;
     // SAFETY: the borrowed HWND and the preference remain live for this synchronous call.
     let result = unsafe {
@@ -669,7 +697,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Winit creates its native window when the event loop resumes.
     slint::Timer::single_shot(std::time::Duration::from_millis(50), move || {
         if let Some(ui) = weak.upgrade() {
-            request_framed_corners(ui.window());
+            apply_window_style(ui.window());
             if ui.get_pinned() && !set_topmost(ui.window(), true) {
                 ui.set_pinned(false);
                 ui.set_warning("Window order unavailable".into());
