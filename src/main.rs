@@ -538,34 +538,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.on_resize_panel({
         let w = ui.as_weak();
         move |panel| {
-            use windows_sys::Win32::{Foundation::POINT, Graphics::Gdi::*};
             let ui = w.unwrap();
             let window = ui.window();
             let scale = window.scale_factor();
-            let p = window.position();
-            let size = window.size();
             let height = ((match panel {
                 1 => 260.,
                 2 => 208.,
                 _ => 64.,
             }) * scale)
                 .round() as u32;
-            // Anchor the lower edge when docked near the taskbar.
-            unsafe {
-                let monitor = MonitorFromPoint(POINT { x: p.x, y: p.y }, MONITOR_DEFAULTTONEAREST);
-                let mut info: MONITORINFO = std::mem::zeroed();
-                info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-                if GetMonitorInfoW(monitor, &mut info) != 0
-                    && p.y + size.height as i32 > info.rcWork.bottom - (196. * scale) as i32
-                {
-                    let bottom = (p.y + size.height as i32).min(info.rcWork.bottom);
-                    window.set_position(slint::PhysicalPosition::new(p.x, bottom - height as i32));
-                }
-            }
-            window.set_size(slint::PhysicalSize::new(
-                (244. * scale).round() as u32,
-                height,
-            ));
+            // Resize only the bottom edge, even when the panel extends past the taskbar.
+            window.set_size(slint::PhysicalSize::new(window.size().width, height));
         }
     });
     ui.on_shift({
