@@ -18,11 +18,15 @@ MP3・WAV は rodio で、OGG Vorbis は lewton と上限付き先読みキュ�
 
 ## ビルドと検証
 
-Windows の Rust stable と対応するリンカーを用意します。検証環境は x86_64-pc-windows-gnu です。
+Windows の Rust stable（1.101 以降）と対応するリンカーを用意します。検証環境は x86_64-pc-windows-gnu です。
 
     cargo build --release --locked
     cargo test --release --locked
     .\target\release\loop_music_player.exe
+
+リリース版の EXE には、Cargo.toml の trim-paths により、ビルドした PC のフォルダーの場所が入りません。公開前に次を PowerShell で実行し、パスに含まれるユーザー名の数が 0 になることを確かめます。
+
+    [regex]::Matches(([Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes("$PWD\target\release\loop_music_player.exe")) -replace '\0'), '[\\/]' + [regex]::Escape($env:USERNAME), 'IgnoreCase').Count
 
 音声出力の検証は target/tones に short.mp3 と long.mp3 を置き、次を実行します。音が出ます。
 

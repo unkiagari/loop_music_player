@@ -16,3 +16,5 @@ serde_json="1"
 
 [profile.release]
 strip=true
+# Keep the builder's home and project paths out of the EXE.
+trim-paths="object"
