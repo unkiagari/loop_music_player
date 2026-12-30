@@ -27,6 +27,8 @@ Xcode Command Line Tools と arm64 版 Rust stable（1.101 以降）を用意し
 
 `target/release/` に `LoopMusicPlayer.app` と `LoopMusicPlayer_2.1.0_macos_arm64.zip` ができます。外付けディスクでビルドできない場合は、実行前に `export CARGO_TARGET_DIR="$HOME/Library/Caches/LoopMusicPlayer/target"` で出力先を変更できます。アプリは ad-hoc 署名のみで未公証です。
 
+初回は ZIP を展開して `LoopMusicPlayer.app` を開きます。未公証の警告で起動できない場合は、入手元を確認してから「システム設定」→「プライバシーとセキュリティ」で「このまま開く」を選んでください。
+
 ### Windows
 
 Windows の Rust stable（1.101 以降）と対応するリンカーを用意します。検証環境は x86_64-pc-windows-gnu です。

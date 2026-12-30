@@ -610,6 +610,26 @@ fn set_topmost(window: &slint::Window, enabled: bool) -> bool {
         ) != 0
     }
 }
+
+fn initialize_window(weak: slint::Weak<Player>) {
+    let Some(ui) = weak.upgrade() else { return };
+    #[cfg(windows)]
+    apply_window_style(ui.window());
+    // On macOS winit may process the first timer before resumed creates
+    // the native window. Restore pinning only once the view is attached.
+    #[cfg(target_os = "macos")]
+    if !apply_window_style(ui.window()) {
+        slint::Timer::single_shot(std::time::Duration::from_millis(16), move || {
+            initialize_window(weak);
+        });
+        return;
+    }
+    if ui.get_pinned() && !set_topmost(ui.window(), true) {
+        ui.set_pinned(false);
+        ui.set_warning("Window order unavailable".into());
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     slint::BackendSelector::new()
         .backend_name("winit".into())
@@ -782,15 +802,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     let weak = ui.as_weak();
-    // Winit creates its native window when the event loop resumes.
     slint::Timer::single_shot(std::time::Duration::from_millis(50), move || {
-        if let Some(ui) = weak.upgrade() {
-            apply_window_style(ui.window());
-            if ui.get_pinned() && !set_topmost(ui.window(), true) {
-                ui.set_pinned(false);
-                ui.set_warning("Window order unavailable".into());
-            }
-        }
+        initialize_window(weak);
     });
     ui.run()?;
     Ok(())

@@ -1,13 +1,17 @@
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
 
-void player_round(NSView *view, double scale) {
+bool player_round(NSView *view, double scale) {
+    if (!view.window) return false;
+    view.wantsLayer = YES;
+    if (!view.layer) return false;
     view.window.opaque = NO;
     view.window.backgroundColor = NSColor.clearColor;
-    view.wantsLayer = YES;
     // Slint logical pixels and AppKit points can differ with a scale override.
     view.layer.cornerRadius = 8 * scale / view.window.backingScaleFactor;
     view.layer.masksToBounds = YES;
+    [view.window invalidateShadow];
+    return true;
 }
 
 bool player_pin(NSView *view, bool enabled) {
