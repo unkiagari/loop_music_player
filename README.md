@@ -1,6 +1,6 @@
 # Loop Music Player
 
-Windows x64 向けの常駐用ループプレーヤー。Rust、Slint（winit + software）、rodio を使用します。
+Windows x64・macOS（Apple シリコン）向けの常駐用ループプレーヤー。Rust、Slint（winit + software）、rodio を使用します。
 
 右端のボタンを左クリックするとコンパクト、プレイリスト、設定の順に循環します。アイコンは次の画面を示します。プレイリストでは部分一致検索とスクロールができます。選曲後も一覧を保持し、指定時間後はフォルダー全体から次の曲を選びます。
 
@@ -8,7 +8,7 @@ Windows x64 向けの常駐用ループプレーヤー。Rust、Slint（winit + 
 2. Play でシャッフル再生します。1曲を繰り返し、指定時間ごとに次の曲へ移ります。全曲を一巡すると再抽選します。1曲だけならそのままループします。
 3. Next で手動切替、Stop で停止します。フォルダ変更時は停止します。
 
-切替間隔は1〜1440分（初期10分）、フェードは0〜5秒（0.1秒刻み、初期3秒、0秒で即時切替）、音量は0〜100%（初期50%）。フェードの変更は次の曲から反映されます。設定は %LOCALAPPDATA%\LoopMusicPlayer\settings.json に保存されます。旧版の localStorage からの移行はありません。
+切替間隔は1〜1440分（初期10分）、フェードは0〜5秒（0.1秒刻み、初期3秒、0秒で即時切替）、音量は0〜100%（初期50%）。フェードの変更は次の曲から反映されます。設定は Windows では `%LOCALAPPDATA%\LoopMusicPlayer\settings.json`、Mac では `~/Library/Application Support/LoopMusicPlayer/settings.json` に保存されます。旧版の localStorage からの移行はありません。
 
 MP3・WAV は rodio で、OGG Vorbis は lewton と上限付き先読みキューでストリーミング再生します。切替中のみ2つの Sink を使用します。圧縮形式や出力環境によってループ境界に無音が入ることがあります。
 
@@ -17,6 +17,17 @@ MP3・WAV は rodio で、OGG Vorbis は lewton と上限付き先読みキュ�
 設定の Style で見た目を Mint（初期値）、Light、Amp、Ivy、Momo、Agari から選べます。再生を止めずに切り替わり、次回起動時にも復元されます。
 
 ## ビルドと検証
+
+### macOS（Apple シリコン）
+
+Xcode Command Line Tools と arm64 版 Rust stable（1.101 以降）を用意し、リポジトリ直下で実行します。
+
+    cargo test --release --locked
+    bash scripts/package-macos.sh
+
+`target/release/` に `LoopMusicPlayer.app` と `LoopMusicPlayer_2.1.0_macos_arm64.zip` ができます。外付けディスクでビルドできない場合は、実行前に `export CARGO_TARGET_DIR="$HOME/Library/Caches/LoopMusicPlayer/target"` で出力先を変更できます。アプリは ad-hoc 署名のみで未公証です。
+
+### Windows
 
 Windows の Rust stable（1.101 以降）と対応するリンカーを用意します。検証環境は x86_64-pc-windows-gnu です。
 

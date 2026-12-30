@@ -1,6 +1,11 @@
 #![windows_subsystem = "windows"]
 mod diagnostics;
+#[cfg(windows)]
 mod labels;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+use macos::{apply_window_style, labels, set_topmost};
 mod vorbis;
 use rand::seq::SliceRandom;
 use rodio::{Decoder, OutputStream, Sink};
@@ -291,8 +296,13 @@ impl Default for Settings {
     }
 }
 fn settings_path() -> PathBuf {
-    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default())
-        .join("LoopMusicPlayer/settings.json")
+    #[cfg(windows)]
+    let base = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default());
+    #[cfg(target_os = "macos")]
+    let base = std::env::home_dir()
+        .expect("missing home directory")
+        .join("Library/Application Support");
+    base.join("LoopMusicPlayer/settings.json")
 }
 fn save(ui: &Player) -> std::io::Result<()> {
     let p = settings_path();
@@ -318,6 +328,12 @@ fn scan(dir: &Path) -> Vec<PathBuf> {
         .flatten()
         .map(|e| e.path())
         .filter(|p| {
+            #[cfg(target_os = "macos")]
+            if p.file_name()
+                .is_some_and(|name| name.as_encoded_bytes().starts_with(b"._"))
+            {
+                return false;
+            }
             p.is_file()
                 && p.extension().is_some_and(|e| {
                     e.eq_ignore_ascii_case("mp3")
@@ -505,6 +521,7 @@ impl Playback {
     }
 }
 // DWM clips the outer corners. Keep the frameless window unchanged if unsupported.
+#[cfg(windows)]
 fn apply_window_style(window: &slint::Window) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows_sys::Win32::Graphics::Dwm::*;
@@ -564,6 +581,7 @@ fn apply_window_style(window: &slint::Window) {
         eprintln!("DWM corner preference unavailable ({result:#x})");
     }
 }
+#[cfg(windows)]
 fn set_topmost(window: &slint::Window, enabled: bool) -> bool {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -785,7 +803,10 @@ mod tests {
     #[test]
     fn folder_label_keeps_only_name() {
         assert_eq!(folder_name("D:/Music/春のそよ風/").as_str(), "春のそよ風");
+        #[cfg(windows)]
         assert_eq!(folder_name("D:/").as_str(), "D:/");
+        #[cfg(target_os = "macos")]
+        assert_eq!(folder_name("/").as_str(), "/");
     }
     #[test]
     fn reload_preserves_round() {
@@ -877,8 +898,23 @@ mod tests {
         assert_eq!(d.take(6).collect::<Vec<_>>(), [1, 2, 1, 2, 1, 2]);
     }
     #[test]
-    #[ignore = "requires Windows audio and two MP3 fixtures in target/tones"]
+    #[ignore = "requires audio and two MP3 fixtures in target/tones"]
     fn playback_smoke() {
+        // macOS requires winit on the main thread, but libtest runs on a worker.
+        #[cfg(target_os = "macos")]
+        {
+            use slint::platform::{self, software_renderer::MinimalSoftwareWindow};
+            struct TestPlatform;
+            impl platform::Platform for TestPlatform {
+                fn create_window_adapter(
+                    &self,
+                ) -> Result<Rc<dyn platform::WindowAdapter>, slint::PlatformError> {
+                    Ok(MinimalSoftwareWindow::new(Default::default()))
+                }
+            }
+            platform::set_platform(Box::new(TestPlatform)).unwrap();
+        }
+        #[cfg(windows)]
         slint::BackendSelector::new()
             .backend_name("winit".into())
             .renderer_name("software".into())

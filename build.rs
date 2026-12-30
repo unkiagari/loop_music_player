@@ -1,7 +1,17 @@
 use std::{env, path::PathBuf, process::Command};
 
 fn main() {
-    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+    let os = env::var("CARGO_CFG_TARGET_OS").unwrap();
+    if os == "macos" {
+        println!("cargo:rerun-if-changed=src/macos.m");
+        cc::Build::new()
+            .file("src/macos.m")
+            .flag("-fobjc-arc")
+            .compile("player_mac");
+        println!("cargo:rustc-link-lib=framework=AppKit");
+        println!("cargo:rustc-link-lib=framework=QuartzCore");
+    }
+    if os != "windows" {
         return;
     }
     println!("cargo:rerun-if-changed=assets/agari.ico");
