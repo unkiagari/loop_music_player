@@ -1,0 +1,95 @@
+// Colors are paired with their foregrounds so active rows and buttons
+// use the same contrast as the transport controls.
+struct Palette {
+    base: color, bar: color, field: color, line: color, frame: color,
+    title: color, text: color, muted: color, value: color, warning: color,
+    key: color, hover: color, down: color, ink: color,
+    accent: color, hot: color, pressed: color, on-accent: color,
+    groove: color, fill: color, thumb: color, off: color,
+}
+
+export global Theme {
+    in-out property <string> name: "Mint";
+    out property <bool> light: name == "Light";
+    out property <bool> amp: name == "Amp";
+    out property <bool> ivy: name == "Ivy";
+    out property <bool> momo: name == "Momo";
+    out property <bool> agari: name == "Agari";
+    out property <bool> mint: !light && !amp && !ivy && !momo && !agari;
+    out property <length> radius: agari ? 4px : momo ? 11px : amp ? 1px : ivy ? 10px : light ? 6px : 3px;
+    out property <int> weight: amp ? 700 : ivy || momo || agari ? 600 : 400;
+
+    out property <Palette> c: light ? {
+        base: #f1f2f4, bar: #ffffff, field: #ffffff, line: #cbd0d6, frame: #c4c9cf,
+        title: #1e232a, text: #343b44, muted: #56616d, value: #171c22, warning: #973910,
+        key: #ffffff, hover: #d9dfe5, down: #bcc5cf, ink: #303741,
+        accent: #292f38, hot: #485564, pressed: #0e141c, on-accent: #ffffff,
+        groove: #c9cfd7, fill: #363e49, thumb: #ffffff, off: #b8c1ca,
+    } : amp ? {
+        base: #101011, bar: #171719, field: #070708, line: #484442, frame: #555351,
+        title: #ffbd52, text: #e8e6e2, muted: #bdb7b0, value: #ffb740, warning: #ff9569,
+        key: #303033, hover: #525154, down: #464036, ink: #f8f3e9,
+        accent: #ffae32, hot: #ffce72, pressed: #e38b19, on-accent: #211600,
+        groove: #474748, fill: #ffad24, thumb: #ffd386, off: #57575c,
+    } : ivy ? {
+        base: #153c34, bar: #10312a, field: #0b2c24, line: #507265, frame: #e1d0a1,
+        title: #fff4d5, text: #f5edd4, muted: #c3d5bf, value: #ffda92, warning: #ffb595,
+        key: #326154, hover: #487b68, down: #234e41, ink: #fff3d3,
+        accent: #f7e8bf, hot: #fff9e6, pressed: #dfc58a, on-accent: #103d31,
+        groove: #668679, fill: #e6c074, thumb: #fff1cb, off: #547469,
+    } : momo ? {
+        base: #fff6e9, bar: #ffdae0, field: #fffefd, line: #e3bdaf, frame: #ed9eac,
+        title: #492a2a, text: #563132, muted: #775054, value: #94384f, warning: #a12f38,
+        key: #ffe1e4, hover: #efb5c3, down: #df98aa, ink: #592f35,
+        accent: #ff98ac, hot: #ff7f98, pressed: #f07591, on-accent: #471f29,
+        groove: #ebd3ca, fill: #db647f, thumb: #fff8e3, off: #b3817d,
+    } : agari ? {
+        // Unki Agari's outfit: indigo cloth, gold piping, pink-violet ribbon.
+        base: #2c2148, bar: #211738, field: #191130, line: #806732, frame: #c9a227,
+        title: #fbf7ff, text: #efe9fb, muted: #bfb0e0, value: #ffd84a, warning: #ffb27a,
+        key: #40316b, hover: #53428a, down: #211738, ink: #efe9fb,
+        accent: #e391ee, hot: #f3baf9, pressed: #b765c8, on-accent: #2a1746,
+        groove: #64558f, fill: #d9b035, thumb: #ffd84a, off: #6a5c94,
+    } : {
+        base: #15212a, bar: #223745, field: #0e1922, line: #354c5a, frame: #ffffff,
+        title: #ffffff, text: #deebf1, muted: #acc4d1, value: #83e7ce, warning: #ffba87,
+        key: #243946, hover: #355365, down: #476879, ink: #eef6fa,
+        accent: #68e1c2, hot: #94f4da, pressed: #40bca0, on-accent: #102b2b,
+        groove: #314957, fill: #60dabc, thumb: #87f0d4, off: #415966,
+    };
+}
+
+export component StylePicker inherits Rectangle {
+    callback selected(string);
+    for option[i] in ["Mint", "Light", "Amp", "Ivy", "Momo", "Agari"]: Rectangle {
+        property <bool> chosen: option == Theme.name || (i == 0 && Theme.mint);
+        x: mod(i, 3) * 64px;
+        y: floor(i / 3) * 24px;
+        width: 60px;
+        height: 22px;
+        border-radius: Theme.radius;
+        // Agari lights the chosen style like the current floor in the lift.
+        background: chosen ? (Theme.agari ? Theme.c.value : area.has-hover ? Theme.c.hot : Theme.c.accent)
+                           : area.has-hover ? Theme.c.hover : Theme.c.key;
+        border-width: 1px;
+        border-color: focus.has-focus || area.pressed || (Theme.momo && chosen) ? Theme.c.value : Theme.agari ? Theme.c.line : transparent;
+        accessible-role: checkbox;
+        accessible-label: option;
+        accessible-checked: chosen;
+        accessible-action-default => { root.selected(option); }
+        Text {
+            text: option;
+            color: parent.chosen ? Theme.c.on-accent : Theme.c.ink;
+            font-weight: parent.chosen ? 700 : 400;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        focus := FocusScope {
+            key-pressed(e) => {
+                if e.text == Key.Return || e.text == " " { root.selected(option); return accept; }
+                return reject;
+            }
+        }
+        area := TouchArea { mouse-cursor: pointer; clicked => { root.selected(option); } }
+    }
+}
