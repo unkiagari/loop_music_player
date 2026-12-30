@@ -15,24 +15,67 @@ use std::{
 };
 
 slint::slint! {
+import { Theme, StylePicker } from "src/styles.slint";
 component KeyButton inherits Rectangle {
  in property <string> caption;
  in property <bool> primary;
+ in property <bool> window-control;
  in property <bool> active: true;
  callback hit();
  accessible-role: button;
  accessible-label: caption;
  accessible-action-default => { if active { hit(); } }
- // Only the enclosing window clips the transport row at its outer corners.
- border-radius: root.height > 30px ? 0px : 3px;
+ property <bool> transport: root.height > 30px;
  property <bool> highlighted: touch.has-hover || focus.has-focus;
- background: primary
-     ? (touch.pressed ? #40bca0 : highlighted ? #94f4da : #68e1c2)
-     : (touch.pressed ? #476879 : highlighted ? #355365 : #243946);
+ property <color> ink: primary ? Theme.c.on-accent : Theme.c.ink;
  opacity: active ? 1 : 0.46;
- if root.height > 30px: Image {width: 20px; height: 20px; source: root.caption == "Play" ? @image-url("src/play.svg") : root.caption == "Next" ? @image-url("src/next.svg") : root.caption == "Stop" ? @image-url("src/stop.svg") : root.caption == "Playlist" ? @image-url("src/list.svg") : root.caption == "Collapse" ? @image-url("src/up.svg") : @image-url("src/settings.svg");}
- if root.caption == "Reload": Image {width: 16px; height: 16px; source: @image-url("src/reload.svg");}
- if root.height <= 30px && root.caption != "Reload": Text {text: root.caption; color: root.primary ? #102b2b : #eef6fa; font-weight: 600; horizontal-alignment: center; vertical-alignment: center;}
+ // Opacity applies per element, so a disabled key would show this shadow through its face.
+ if Theme.momo && transport && root.active && !touch.pressed: Rectangle {
+     y: 6px; width: root.width - 8px; height: 27px; border-radius: 14px;
+     background: root.primary ? #d85f7c : #e5b9af;
+ }
+ // Agari: her horns hold Play between them; the other two keys are lift doors.
+ // Player draws the door panel behind both, so a disabled Stop leaves no edge between them.
+ property <color> rim: touch.pressed ? #bca6e0 : root.highlighted ? Theme.c.value : #f1e4ff;
+ if Theme.agari && transport && root.primary: Image {width: 80px; height: 36px; source: @image-url("src/agari/horns-edge.svg"); colorize: root.rim;}
+ if Theme.agari && transport && root.primary: Image {width: 80px; height: 36px; source: @image-url("src/agari/horns.svg");}
+ if Theme.agari && transport && root.primary: Rectangle {
+     y: 5px; width: 28px; height: 28px; border-radius: 14px; border-width: 1px; border-color: root.rim;
+     background: touch.pressed ? Theme.c.pressed : root.highlighted ? Theme.c.hot : Theme.c.accent;
+ }
+ if Theme.agari && transport && !root.primary: Rectangle {
+     background: touch.pressed ? Theme.c.down : root.highlighted ? Theme.c.hover : transparent;
+     Rectangle {
+         x: 4px; y: 4px; width: 72px; height: 28px;
+         border-width: 1px; border-color: root.highlighted ? Theme.c.value : #a08030;
+     }
+ }
+ // Keep full-size hit targets even when the key faces are inset.
+ Rectangle {
+     property <length> inset: !root.transport ? (Theme.momo && root.window-control ? 2px : 0px) : Theme.mint ? 0px : Theme.amp ? 2px : 4px;
+     width: root.width - 2 * inset; height: root.height - 2 * inset;
+     y: Theme.momo && root.transport && !touch.pressed ? 3px : inset;
+     border-radius: !root.transport ? Theme.radius : Theme.mint ? 0px : Theme.ivy || Theme.momo ? 14px : Theme.radius;
+     background: Theme.agari && root.transport ? transparent
+        : Theme.agari && root.window-control && !root.highlighted && !touch.pressed ? Theme.c.bar
+        : Theme.momo && root.window-control && !root.highlighted && !touch.pressed ? Theme.c.base : root.primary
+        ? (touch.pressed ? Theme.c.pressed : root.highlighted ? Theme.c.hot : Theme.c.accent)
+        : (touch.pressed ? Theme.c.down : root.highlighted ? Theme.c.hover : Theme.c.key);
+     border-width: Theme.agari && !root.transport && !root.window-control ? 1px : 0px; border-color: Theme.c.line;
+     if root.transport && Theme.amp: Rectangle {
+         y: 0; height: 1px; background: root.primary ? #ffdb90 : #676768;
+     }
+     if root.transport && Theme.amp: Rectangle {
+         y: parent.height - 3px; height: 3px; background: #00000055;
+     }
+     if root.transport && Theme.ivy: Rectangle {
+         width: parent.width - 4px; height: parent.height - 4px; border-radius: 12px;
+         border-width: 1px; border-color: root.primary ? #a5894f : #779380;
+     }
+ }
+ if root.height > 30px: Image {y: Theme.agari && root.primary ? 9px : 8px; width: 20px; height: 20px; colorize: root.ink; source: root.caption == "Play" ? @image-url("src/play.svg") : root.caption == "Next" ? @image-url("src/next.svg") : root.caption == "Stop" ? @image-url("src/stop.svg") : root.caption == "Playlist" ? @image-url("src/list.svg") : root.caption == "Collapse" ? @image-url("src/up.svg") : @image-url("src/settings.svg");}
+ if root.caption == "Reload": Image {width: 16px; height: 16px; colorize: root.ink; source: @image-url("src/reload.svg");}
+ if root.height <= 30px && root.caption != "Reload": Text {text: root.caption; color: root.ink; font-weight: 600; horizontal-alignment: center; vertical-alignment: center;}
  focus := FocusScope {enabled: root.active && root.caption != "Playlist" && root.caption != "Settings" && root.caption != "Collapse"; key-pressed(e) => {
  if e.text == Key.Return || e.text == " " {root.hit();return accept;} return reject;
  }}
@@ -46,9 +89,29 @@ component Rail inherits Rectangle {
  width: 120px; height: 22px;
  property <length> pos: (root.width - 14px) * (val - low) / (high - low);
  function change(x: length) { adjust(round(clamp((x - 7px) / (root.width - 14px),0,1) * (high - low) + low)); }
- Rectangle {y: 8px; height: 6px; border-radius: 3px; background: #314957;
- Rectangle {x: 0; width: root.pos + 7px; border-radius: 3px; background: #60dabc;}}
- Rectangle {x: root.pos; y: 4px; width: 14px; height: 14px; border-radius: 7px; background: touch.has-hover || focus.has-focus ? #ffffff : #87f0d4;}
+ property <bool> highlighted: touch.has-hover || focus.has-focus;
+ Rectangle {
+     height: Theme.agari ? 2px : Theme.mint || Theme.momo ? 6px : Theme.amp ? 5px : 3px;
+     border-radius: Theme.amp ? 0px : 3px; background: Theme.c.groove;
+     Rectangle {x: 0; width: root.pos + 7px; border-radius: parent.border-radius; background: Theme.c.fill;}
+     if Theme.amp: Rectangle {
+         for tick in 19: Rectangle {x: (tick + 1) * 6px; width: 1px; background: Theme.c.base;}
+     }
+ }
+ Rectangle {
+     width: Theme.amp ? 8px : 14px; height: Theme.amp ? 16px : 14px;
+     x: root.pos + (14px - self.width) / 2;
+     border-radius: Theme.amp ? 1px : 7px;
+     background: Theme.agari ? transparent : root.highlighted ? (Theme.light ? Theme.c.accent : #ffffff) : Theme.c.thumb;
+     border-width: Theme.light || Theme.momo ? 2px : 0px;
+     border-color: Theme.momo ? (root.highlighted ? Theme.c.value : Theme.c.fill) : Theme.c.accent;
+     if Theme.momo: Rectangle {width: 5px; height: 5px; border-radius: 3px; background: Theme.c.accent;}
+     if Theme.amp: Rectangle {width: 2px; height: 10px; background: #533001;}
+     // The pendant below Agari's brooch.
+     if Theme.agari: Image {width: 12px; height: 16px; source: @image-url("src/agari/diamond.svg"); colorize: root.highlighted ? #fff3c0 : Theme.c.thumb;}
+     if Theme.agari: Image {width: 6px; height: 8px; source: @image-url("src/agari/diamond.svg"); colorize: Theme.c.base;}
+     if Theme.ivy: Rectangle {width: 8px; height: 8px; border-radius: 4px; border-width: 1px; border-color: #a5894f;}
+ }
  focus := FocusScope { key-pressed(e) => {
  if e.text == Key.LeftArrow || e.text == Key.DownArrow {root.adjust(max(root.low,root.val - 1));return accept;}
  if e.text == Key.RightArrow || e.text == Key.UpArrow {root.adjust(min(root.high,root.val + 1));return accept;} return reject;
@@ -62,9 +125,11 @@ component Rail inherits Rectangle {
 export component Player inherits Window {
  title: "Loop Music Player";
  icon: @image-url("assets/agari.png");
- no-frame: true; preferred-width: 244px; preferred-height: (panel == 1 ? 260px : panel == 2 ? 208px : 64px) + (warning == "" ? 0px : 18px); background: #15212a;
+ no-frame: true; preferred-width: 244px; preferred-height: panel-height; background: Theme.c.base;
  default-font-size: 12px;
- pure callback label(string, bool, float) -> image;
+ property <length> panel-height: (panel == 1 ? 260px : panel == 2 ? 258px : 64px) + (warning == "" ? 0px : 18px);
+ in-out property <string> skin <=> Theme.name;
+ pure callback label(string, float, bool, float) -> image;
  in-out property <string> folder;
  pure callback basename(string) -> string;
  property <bool> refreshed;
@@ -78,10 +143,15 @@ export component Player inherits Window {
  in-out property <bool> pinned;
  callback toggle-pin();
  pure callback full-title(string,float) -> image;
- property <image> title-image: root.playing ? root.full-title(root.track,1px / 1phx) : root.label(root.track == "Stopped" ? "Loop Music Player" : root.track,true,1px / 1phx);
+ property <image> title-image: root.playing ? root.full-title(root.track,1px / 1phx) : root.label(root.track == "Stopped" ? "Loop Music Player" : root.track,174,true,1px / 1phx);
  property <length> title-width: title-image.width * 1phx;
  out property <float> travel: max(0,(title-width - 174px) / 1px);
  in-out property <int> scroll-pixels;
+ // Track rows show more text than the title bar, so their copy of the scrolling title stops earlier.
+ // The rows reach to the scroll bar, or to the end of the search field when there is none.
+ property <length> row-width: root.limit > 0 ? 220px : 227px;
+ property <length> row-text: root.row-width - 14px;
+ property <length> row-scroll: min(root.scroll-pixels, max(0,round((title-width - row-text) / 1phx))) * 1phx;
  callback pulse();
  Timer {interval: 16ms; running: root.playing; triggered => {root.pulse();}}
  callback choose(); callback start(); callback halt(); callback save();
@@ -90,66 +160,73 @@ export component Player inherits Window {
  property <int> offset;
  property <int> limit: max(0,songs.length - 6);
  callback pick(string); callback filter(string); callback refresh();
- callback resize-panel(int);
+ callback resize-panel(float);
  callback shift(float,float);
  callback minimize(); callback close-player();
  function set-time(n: int) {minutes = clamp(n,1,1440); save();}
- Rectangle {x: 2px; y: 2px; width: 240px; height: parent.height - 4px; background: #15212a; clip: true; border-radius: 6px;
- Rectangle {y: 0; height: 24px; background: #223745;
- Image {x: 1px; width: 16px; height: 16px; source: @image-url("assets/loop.png");}
- if root.playing: Rectangle {x: 13px; y: 16px; width: 5px; height: 5px; border-radius: 3px; background: #68e1c2; border-width: 1px; border-color: #223745;}
+ Rectangle {x: 2px; y: 2px; width: 240px; height: parent.height - 4px; background: Theme.c.base; clip: true; border-radius: 6px;
+ Rectangle {y: 0; height: 24px; background: Theme.c.bar;
+ if Theme.agari: Image {x: 0; y: 0; width: 18px; height: 24px; source: root.playing ? @image-url("src/agari/eye-on.svg") : @image-url("src/agari/eye.svg");}
+ if !Theme.agari: Image {x: 1px; width: 16px; height: 16px; source: Theme.momo ? @image-url("src/blossom.svg") : @image-url("assets/loop.png");}
+ if root.playing && !Theme.agari: Rectangle {x: 13px; y: 16px; width: 5px; height: 5px; border-radius: 3px; background: Theme.momo ? Theme.c.value : Theme.c.accent; border-width: 1px; border-color: Theme.c.bar;}
  Rectangle {x: 18px; width: 174px; height: 22px; clip: true;
- Image {x: -root.scroll-pixels * 1phx; width: root.title-width; height: 22px; source: root.title-image;}
+ Image {x: -root.scroll-pixels * 1phx; width: root.title-width; height: 22px; source: root.title-image; colorize: Theme.c.title;}
  }
  TouchArea {x: 0; width: 194px; moved => {if self.pressed {root.shift((self.mouse-x - self.pressed-x)/1phx,(self.mouse-y - self.pressed-y)/1phx);}}}
- KeyButton {x: 194px; width: 23px; caption: "−"; hit => {root.minimize();}}
- KeyButton {x: 217px; width: 23px; caption: "×"; hit => {root.close-player();}}
+ KeyButton {x: 194px; width: 23px; window-control: true; caption: "−"; hit => {root.minimize();}}
+ KeyButton {x: 217px; width: 23px; window-control: true; caption: "×"; hit => {root.close-player();}}
+ if Theme.agari: Rectangle {y: 23px; height: 1px; background: Theme.c.frame;}
  }
+ if Theme.agari: Rectangle {x: 80px; y: 24px; width: 160px; height: 36px; background: @linear-gradient(90deg, #211738, #40316b, #211738);}
  KeyButton {x: 0; y: 24px; width: 80px; height: 36px; primary: true; caption: root.playing ? "Next" : "Play"; hit => {if root.folder == "" {root.choose();} else {root.start();}}}
  KeyButton {x: 80px; y: 24px; width: 80px; height: 36px; active: root.playing; caption: "Stop"; hit => {root.halt();}}
- KeyButton {x: 160px; y: 24px; width: 80px; height: 36px; caption: root.panel == 0 ? "Playlist" : root.panel == 1 ? "Settings" : "Collapse"; hit => {root.panel = mod(root.panel + 1,3); if root.panel == 1 {root.offset = 0;root.refresh();} root.resize-panel(root.panel);}}
+ KeyButton {x: 160px; y: 24px; width: 80px; height: 36px; caption: root.panel == 0 ? "Playlist" : root.panel == 1 ? "Settings" : "Collapse"; hit => {root.panel = mod(root.panel + 1,3); if root.panel == 1 {root.offset = 0;root.refresh();} root.resize-panel(root.panel-height / 1px);}}
 
   if panel == 1: Rectangle {y: 60px; height: 196px;
- Rectangle {x: 7px; y: 6px; width: 226px; height: 28px; border-radius: 5px; background: #0e1922;
- Text {x: 9px; text: field.text == "" ? "Search tracks" : ""; color: #90a6b5; vertical-alignment: center;}
- field := TextInput {x: 9px; width: 174px; single-line: true; color: white; vertical-alignment: center;
+ Rectangle {x: 7px; y: 6px; width: 226px; height: 28px; border-radius: Theme.mint ? 5px : Theme.radius; background: Theme.c.field;
+ Text {x: 9px; text: field.text == "" ? "Search tracks" : ""; color: Theme.c.muted; vertical-alignment: center;}
+ field := TextInput {x: 9px; width: 174px; single-line: true; color: Theme.c.title; vertical-alignment: center;
  edited => {root.offset = 0; root.filter(self.text);}}
- Text {x: 184px; width: 36px; text: root.songs.length; color: #68e1c2; horizontal-alignment: right; vertical-alignment: center;}
+ Text {x: 184px; width: 36px; text: root.songs.length; color: Theme.momo || Theme.agari ? Theme.c.value : Theme.c.accent; horizontal-alignment: right; vertical-alignment: center;}
  }
- if root.songs.length == 0: Text {x: 12px; y: 53px; text: "No matching tracks"; color: #acc4d1;}
+ if !Theme.agari && root.songs.length == 0: Text {x: 12px; y: 53px; text: "No matching tracks"; color: Theme.c.muted;}
+ // Agari centers the closed eye and the notice under it in the empty list.
+ if Theme.agari && root.songs.length == 0: Image {x: 84px; y: 76px; width: 72px; height: 52px; source: @image-url("src/agari/eye-shut.svg");}
+ if Theme.agari && root.songs.length == 0: Text {x: 0; y: 136px; width: 240px; text: "No matching tracks"; color: Theme.c.muted; horizontal-alignment: center;}
  for item[i] in min(6,root.songs.length): Rectangle {
- x: 6px; y: 39px + self.index * 25px; width: 220px; height: 25px; border-radius: 4px;
+ x: 6px; y: 39px + self.index * 25px; width: root.row-width; height: 25px; border-radius: Theme.mint ? 4px : Theme.radius;
  property <int> index: i;
  property <string> name: root.songs[root.offset + index];
  property <bool> current: root.playing && name == root.track;
- background: current ? #68e1c2 : row.has-hover ? #304958 : transparent;
- Rectangle {x: 8px; width: 5px; height: 5px; border-radius: 3px; background: parent.current ? #102b2b : #597483;}
- Rectangle {x: 20px; width: 174px; height: 22px; clip: true;
+ // Momo's button hover is as dark as its accent, so its rows use a paler pink.
+ background: current ? (row.has-hover ? Theme.c.hot : Theme.c.accent) : row.has-hover ? (Theme.momo ? #ffdce0 : Theme.c.hover) : transparent;
+ if (Theme.amp || Theme.light) && !current && !row.has-hover: Rectangle {x: 10px; y: 24px; width: root.row-text; height: 1px; background: Theme.amp ? #272728 : #dfe2e6;}
+ Rectangle {x: 10px; width: root.row-text; height: 22px; clip: true;
  property <bool> moving: parent.current;
  property <string> text: parent.name;
- Image {x: parent.moving ? -root.scroll-pixels * 1phx : 0px; width: parent.moving ? root.title-width : 174px; height: 22px; source: parent.moving ? root.title-image : root.label(parent.text,true,1px / 1phx); colorize: parent.moving ? #102b2b : #deebf1;}
+ Image {x: parent.moving ? -root.row-scroll : 0px; width: parent.moving ? root.title-width : root.row-text; height: 22px; source: parent.moving ? root.title-image : root.label(parent.text,root.row-text / 1px,Theme.mint,1px / 1phx); colorize: parent.moving ? Theme.c.on-accent : Theme.c.text;}
  }
  row := TouchArea {mouse-cursor: pointer; clicked => {root.pick(parent.name);}
  scroll-event(e) => {root.offset=clamp(root.offset + (e.delta-y > 0px ? -1 : 1),0,root.limit); return accept;}}
  }
  if root.limit > 0: Rectangle {x: 227px; y: 39px; width: 12px; height: 150px;
  property <length> thumb: max(18px,150px * 6 / root.songs.length);
- Rectangle {width: 4px; height: parent.thumb; border-radius: 2px; background: #658594; y: (150px - self.height) * root.offset / max(1,root.limit);}
+ Rectangle {width: 4px; height: parent.thumb; border-radius: 2px; background: Theme.mint ? #658594 : Theme.c.off; y: (150px - self.height) * root.offset / max(1,root.limit);}
  TouchArea {mouse-cursor: pointer;
  function seek() {root.offset=clamp(round((self.mouse-y - parent.thumb / 2) / (150px - parent.thumb) * root.limit),0,root.limit);}
  pointer-event(e) => {if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {self.seek();}}
  moved => {if self.pressed {self.seek();}}}
  }
  }
- if panel == 2: Rectangle {y: 60px; height: 144px;
+ if panel == 2: Rectangle {y: 60px; height: 194px;
  KeyButton {x: 7px; y: 5px; width: 57px; height: 22px; caption: "Folder"; hit => {root.choose();}}
- Image {x: 69px; y: 5px; width: 132px; height: 22px; source: root.label(root.folder == "" ? "Choose folder" : root.basename(root.folder),false,1px / 1phx);}
+ Image {x: 69px; y: 5px; width: 132px; height: 22px; colorize: Theme.c.muted; source: root.label(root.folder == "" ? "Choose folder" : root.basename(root.folder),132,false,1px / 1phx);}
  TouchArea {x: 69px; y: 5px; width: 132px; height: 22px; mouse-cursor: pointer; clicked => {root.choose();}}
  KeyButton {x: 205px; y: 5px; width: 28px; height: 22px; caption: "Reload"; active: root.folder != ""; primary: root.refreshed; hit => {root.refresh(); root.refreshed = true;}}
- for name[i] in ["Interval","Crossfade","Volume"]: Text {x: 8px; y: 31px + i * 26px; height: 22px; text: name; color: #deebf1; vertical-alignment: center;}
+ for name[i] in ["Interval","Crossfade","Volume"]: Text {x: 8px; y: 31px + i * 26px; height: 22px; text: name; color: Theme.c.text; font-weight: Theme.weight; vertical-alignment: center;}
  KeyButton {x: 70px; y: 31px; width: 28px; height: 22px; caption: "-"; hit => {root.set-time(root.minutes - 1);}}
- Rectangle {x: 100px; y: 31px; width: 60px; height: 22px; background: #0e1922; border-width: 1px; border-color: entry.has-focus ? #68e1c2 : #354c5a;
- entry := TextInput {color: white; horizontal-alignment: center; vertical-alignment: center; single-line: true; input-type: number; text: root.minutes;
+ Rectangle {x: 100px; y: 31px; width: 60px; height: 22px; background: Theme.c.field; border-width: 1px; border-color: entry.has-focus ? Theme.c.accent : Theme.c.line;
+ entry := TextInput {color: Theme.c.title; horizontal-alignment: center; vertical-alignment: center; single-line: true; input-type: number; text: root.minutes;
  accepted => {root.set-time(self.text.to-float());self.text = root.minutes;}
  changed has-focus => {if !self.has-focus {root.set-time(self.text.to-float()); self.text = root.minutes;}}
  }
@@ -158,26 +235,32 @@ export component Player inherits Window {
  KeyButton {x: 162px; y: 31px; width: 28px; height: 22px; caption: "+"; hit => {root.set-time(root.minutes + 1);}}
  Rail {x: 70px; y: 57px; low: 0; high: 50; val: root.tenths; adjust(v) => {root.tenths = v; root.save();}}
  Rail {x: 70px; y: 83px; low: 0; high: 100; val: root.level; adjust(v) => {root.level = v; root.save();}}
- Rectangle {x: 8px; y: 110px; height: 1px; width: 224px; background: #2b404e;}
+ Rectangle {x: 8px; y: 110px; height: 1px; width: 224px; background: Theme.c.line;}
  Rectangle {x: 8px; y: 114px; width: 224px; height: 26px;
  accessible-role: checkbox;
  accessible-label: "Always on top";
  accessible-checked: root.pinned;
  accessible-action-default => {root.toggle-pin();}
- Text {x: 0; text: "Always on top"; color: #deebf1; vertical-alignment: center;}
- Rectangle {x: 192px; width: 32px; height: 17px; border-radius: 9px;
- background: root.pinned ? #68e1c2 : #415966;
- border-width: 1px; border-color: pin-touch.has-hover || pin-focus.has-focus ? #b5fff0 : transparent;
- Rectangle {x: root.pinned ? 17px : 3px; width: 12px; height: 12px; border-radius: 6px; background: root.pinned ? #102b2b : #eef6fa;}
+ Text {x: 0; text: "Always on top"; color: Theme.c.text; font-weight: Theme.weight; vertical-alignment: center;}
+ Rectangle {x: 192px; width: 32px; height: 17px; border-radius: Theme.amp ? 2px : 9px;
+ background: root.pinned ? Theme.c.accent : Theme.c.off;
+ border-width: 1px; border-color: pin-touch.has-hover || pin-focus.has-focus ? Theme.c.value : transparent;
+ Rectangle {x: root.pinned ? 17px : 3px; width: 12px; height: 12px; border-radius: Theme.amp ? 1px : 6px; background: root.pinned ? Theme.c.on-accent : white;}
  }
  pin-focus := FocusScope {key-pressed(e) => {if e.text == " " || e.text == Key.Return {root.toggle-pin();return accept;} return reject;}}
  pin-touch := TouchArea {mouse-cursor: pointer; clicked => {root.toggle-pin();}}
  }
- for val[i] in ["min",root.tenths / 10 + " s",round(root.level) + "%"]: Text {x: 191px; y: 31px + i * 26px; width: 41px; height: 22px; text: val; color: #83e7ce; horizontal-alignment: right; vertical-alignment: center;}
+ Text {x: 8px; y: 142px; height: 22px; text: "Style"; color: Theme.c.text; font-weight: Theme.weight; vertical-alignment: center;}
+ StylePicker {x: 45px; y: 142px; width: 188px; height: 46px;
+     selected(name) => {root.skin = name; root.save();}
  }
- if warning != "": Text {x: 6px; y: parent.height - 17px; color: #ffba87; text: root.warning;}
+ for val[i] in ["min",root.tenths / 10 + " s",round(root.level) + "%"]: Text {x: 191px; y: 31px + i * 26px; width: 41px; height: 22px; text: val; font-weight: Theme.mint ? 400 : 700; color: Theme.c.value; horizontal-alignment: right; vertical-alignment: center;}
  }
- Rectangle {border-radius: 8px; border-width: 2px; border-color: white;}
+ if warning != "": Text {x: 6px; y: parent.height - 17px; color: Theme.c.warning; text: root.warning;}
+ }
+ // A 2px frame whose outer edge lies outside the window, so that whatever corner
+ // radius DWM clips to, only the frame color reaches the edge.
+ Rectangle {x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px; border-radius: 12px; border-width: 6px; border-color: Theme.c.frame;}
 }
 }
 
@@ -189,6 +272,11 @@ struct Settings {
     level: f32,
     #[serde(default)]
     always_on_top: bool,
+    #[serde(default = "default_style")]
+    style: String,
+}
+fn default_style() -> String {
+    "Mint".into()
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -198,6 +286,7 @@ impl Default for Settings {
             tenths: 30,
             level: 50.,
             always_on_top: false,
+            style: default_style(),
         }
     }
 }
@@ -217,6 +306,7 @@ fn save(ui: &Player) -> std::io::Result<()> {
             tenths: fade_tenths(ui.get_tenths()),
             level: ui.get_level(),
             always_on_top: ui.get_pinned(),
+            style: ui.get_skin().to_string(),
         })?,
     )?;
     fs::rename(tmp, p)
@@ -414,7 +504,7 @@ impl Playback {
         self.current.empty() || (self.queue.can_switch() && t >= ui.get_minutes() as f32 * 60.)
     }
 }
-// DWM owns the outer edge. Keep the frameless window unchanged if unsupported.
+// DWM clips the outer corners. Keep the frameless window unchanged if unsupported.
 fn apply_window_style(window: &slint::Window) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows_sys::Win32::Graphics::Dwm::*;
@@ -454,12 +544,14 @@ fn apply_window_style(window: &slint::Window) {
     let preference = DWMWCP_ROUND;
     // SAFETY: the borrowed HWND and the preference remain live for this synchronous call.
     let result = unsafe {
-        let white = 0x00ffffff_u32;
+        // DWM's own 1px line would cover the frame, and its corner lets the desktop
+        // shine through. The Slint frame already reaches the edge.
+        let edge = DWMWA_COLOR_NONE;
         DwmSetWindowAttribute(
             win.hwnd.get() as _,
             DWMWA_BORDER_COLOR as u32,
-            std::ptr::from_ref(&white).cast(),
-            std::mem::size_of_val(&white) as u32,
+            std::ptr::from_ref(&edge).cast(),
+            std::mem::size_of_val(&edge) as u32,
         );
         DwmSetWindowAttribute(
             win.hwnd.get() as _,
@@ -515,6 +607,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.set_panel(if s.folder.is_empty() { 2 } else { 0 });
     ui.set_folder(s.folder.into());
     ui.set_pinned(s.always_on_top);
+    ui.set_skin(s.style.into());
     ui.on_toggle_pin({
         let w = ui.as_weak();
         move || {
@@ -537,16 +630,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     ui.on_resize_panel({
         let w = ui.as_weak();
-        move |panel| {
+        move |height| {
             let ui = w.unwrap();
             let window = ui.window();
-            let scale = window.scale_factor();
-            let height = ((match panel {
-                1 => 260.,
-                2 => 208.,
-                _ => 64.,
-            }) * scale)
-                .round() as u32;
+            let height = (height * window.scale_factor()).round() as u32;
             // Resize only the bottom edge, even when the panel extends past the taskbar.
             window.set_size(slint::PhysicalSize::new(window.size().width, height));
         }
@@ -766,8 +853,15 @@ mod tests {
                 .unwrap();
         assert!(!legacy.always_on_top);
         assert_eq!(legacy.minutes, 7);
+        assert_eq!(legacy.style, "Mint");
         s.always_on_top = true;
         s.folder = "D:/音楽".into();
+        for style in ["Mint", "Light", "Amp", "Ivy", "Momo", "Agari"] {
+            s.style = style.into();
+            let result: Settings =
+                serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+            assert_eq!(result.style, style);
+        }
         let result: Settings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
         assert!(result.always_on_top);
         assert_eq!(result.folder, s.folder);
@@ -804,7 +898,15 @@ mod tests {
             let p = state.as_mut().unwrap();
             assert_eq!(p.old.is_some(), i == 1);
             println!("track {}", ui.get_track());
-            for _ in 0..180 {
+            let track = ui.get_track();
+            let styles = ["Mint", "Light", "Amp", "Ivy", "Momo", "Agari"];
+            let frames_per_style = 180 / styles.len();
+            for frame in 0..180 {
+                if frame % frames_per_style == 0 {
+                    ui.set_skin(styles[frame / frames_per_style].into());
+                    assert_eq!(ui.get_track(), track);
+                    assert!(ui.get_playing());
+                }
                 slint::platform::update_timers_and_animations();
                 assert!(!p.tick(&ui));
                 std::thread::sleep(Duration::from_millis(20));

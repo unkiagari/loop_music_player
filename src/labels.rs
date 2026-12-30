@@ -4,15 +4,15 @@ use windows_sys::Win32::{Foundation::RECT, Graphics::Gdi::*};
 
 // Rasterize just the two labels via Windows font linking. Loading an entire
 // Japanese face into Slint's fontdue cache costs over 100 MiB on Windows.
-pub fn label(text: slint::SharedString, title: bool, scale: f32) -> Image {
-    render(text, title, scale, false)
+pub fn label(text: slint::SharedString, width: f32, bold: bool, scale: f32) -> Image {
+    render(text, width, bold, scale, false)
 }
 pub fn full_title(text: slint::SharedString, scale: f32) -> Image {
-    render(text, true, scale, true)
+    render(text, 174., true, scale, true)
 }
-fn render(text: slint::SharedString, title: bool, scale: f32, full: bool) -> Image {
+fn render(text: slint::SharedString, width: f32, bold: bool, scale: f32, full: bool) -> Image {
     let scale = scale.clamp(0.5, 8.);
-    let mut w = (if title { 174. } else { 132. } * scale).round() as i32;
+    let mut w = (width * scale).round() as i32;
     let h = (22. * scale).round() as i32;
     let size = (12. * scale).round() as i32;
 
@@ -29,7 +29,7 @@ fn render(text: slint::SharedString, title: bool, scale: f32, full: bool) -> Ima
             0,
             0,
             0,
-            if title { 700 } else { 400 },
+            if bold { 700 } else { 400 },
             0,
             0,
             0,
@@ -81,11 +81,7 @@ fn render(text: slint::SharedString, title: bool, scale: f32, full: bool) -> Ima
             DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | if full { 0 } else { DT_END_ELLIPSIS };
         DrawTextW(dc, chars.as_ptr(), chars.len() as i32, &mut rect, flags);
         GdiFlush();
-        let (r, g, b) = if title {
-            (255, 255, 255)
-        } else {
-            (172, 196, 209)
-        };
+        // The Slint palette supplies the foreground color for this alpha mask.
         for (pixel, src) in buf
             .make_mut_slice()
             .iter_mut()
@@ -94,7 +90,7 @@ fn render(text: slint::SharedString, title: bool, scale: f32, full: bool) -> Ima
                 (w * h) as usize,
             ))
         {
-            *pixel = Rgba8Pixel::new(r, g, b, src[1]);
+            *pixel = Rgba8Pixel::new(255, 255, 255, src[1]);
         }
         DeleteDC(dc);
         DeleteObject(font);

@@ -14,6 +14,8 @@ MP3・WAV は rodio で、OGG Vorbis は lewton と上限付き先読みキュ�
 
 設定の Always on top は初期値オフです。オンにすると、どのパネルでも通常ウィンドウより手前に表示されます。変更はすぐに反映され、次回起動時にも復元されます。
 
+設定の Style で見た目を Mint（初期値）、Light、Amp、Ivy、Momo、Agari から選べます。再生を止めずに切り替わり、次回起動時にも復元されます。
+
 ## ビルドと検証
 
 Windows の Rust stable と対応するリンカーを用意します。検証環境は x86_64-pc-windows-gnu です。
