@@ -4,7 +4,7 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
-    println!("cargo:rerun-if-changed=assets/loop.ico");
+    println!("cargo:rerun-if-changed=assets/agari.ico");
     println!("cargo:rerun-if-changed=assets/icon.rc");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let (mut compiler, resource) = if env::var("CARGO_CFG_TARGET_ENV").unwrap() == "msvc" {

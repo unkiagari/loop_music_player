@@ -61,7 +61,7 @@ component Rail inherits Rectangle {
 }
 export component Player inherits Window {
  title: "Loop Music Player";
- icon: @image-url("assets/loop.png");
+ icon: @image-url("assets/agari.png");
  no-frame: true; preferred-width: 244px; preferred-height: (panel == 1 ? 260px : panel == 2 ? 208px : 64px) + (warning == "" ? 0px : 18px); background: #15212a;
  default-font-size: 12px;
  pure callback label(string, bool, float) -> image;
