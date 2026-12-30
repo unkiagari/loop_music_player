@@ -2,7 +2,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::ffi::c_void;
 
 extern "C" {
-    fn player_round(view: *mut c_void);
+    fn player_round(view: *mut c_void, scale: f64);
     fn player_pin(view: *mut c_void, enabled: bool) -> bool;
 }
 
@@ -20,7 +20,7 @@ fn with_view(window: &slint::Window, f: impl FnOnce(*mut c_void) -> bool) -> boo
 
 pub fn apply_window_style(window: &slint::Window) {
     with_view(window, |view| unsafe {
-        player_round(view);
+        player_round(view, window.scale_factor().into());
         true
     });
 }
