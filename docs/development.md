@@ -34,7 +34,7 @@ Install Xcode Command Line Tools and the arm64 version of stable Rust (1.101 or 
     cargo test --release --locked
     bash scripts/package-macos.sh
 
-The script creates `LoopMusicPlayer.app` and `LoopMusicPlayer_2.1.0_macos_arm64.zip` in `target/release/`. If the build fails on an external drive, run `export CARGO_TARGET_DIR="$HOME/Library/Caches/LoopMusicPlayer/target"` first to change the output directory. The app has an ad hoc signature only and is not notarized.
+The script creates `LoopMusicPlayer.app` and `LoopMusicPlayer_2.2.0_macos_arm64.zip` in `target/release/`. If the build fails on an external drive, run `export CARGO_TARGET_DIR="$HOME/Library/Caches/LoopMusicPlayer/target"` first to change the output directory. The app has an ad hoc signature only and is not notarized.
 
 On first launch, unzip the archive and open `LoopMusicPlayer.app`. If macOS blocks it because it is not notarized, check where you got it, then choose **System Settings → Privacy & Security → Open Anyway**.
 
