@@ -9,6 +9,7 @@ Left-click the rightmost button to cycle through the compact player, playlist an
 1. In Settings, use **Folder** to pick a folder with MP3, WAV or OGG Vorbis files. The player skips subfolders. It shows only the folder name but saves the full path. Click the reload button on the right to pick up added or removed files. This keeps the current track and the play history for this round.
 2. Click **Play** to shuffle. The player loops one track until the interval ends, then moves to the next. It shuffles again after a full round. If there is only one track, it keeps looping.
 3. Click **Next** to change tracks manually or **Stop** to stop. Changing folders stops playback.
+4. Right-click **Next** to keep the current track, or press K while the button has focus. A mark appears on the button, and the track loops past the interval. **Next** and the playlist still change the track, and the new one is kept too. Right-click again to release it, which starts a new interval. Stopping also releases it. The next launch starts without it.
 
 The interval is 1–1440 minutes (default 10). The fade lasts 0–5 seconds in 0.1-second steps (default 3). Set it to 0 for an instant switch. Volume ranges from 0–100% (default 50%). Fade changes take effect on the next track.
 
@@ -49,7 +50,7 @@ To test audio output, put `short.mp3` and `long.mp3` in `target/tones` and run t
 
     cargo test --release playback_smoke -- --ignored --nocapture
 
-This test checks that playback advances, that the player detects when to switch tracks and that it releases the old sink after the fade. It simulates the switch deadline by adding elapsed time.
+This test checks that playback advances, that the player detects when to switch tracks and that it releases the old sink after the fade. It simulates the switch deadline by adding elapsed time. It also checks keeping a track, changing tracks while keeping, releasing and stopping.
 
 ## Troubleshooting silence
 

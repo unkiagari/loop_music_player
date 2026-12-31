@@ -27,8 +27,12 @@ component KeyButton inherits Rectangle {
  in property <bool> window-control;
  in property <bool> active: true;
  callback hit();
+ // Only Next can keep the current track: right-click, or K while focused.
+ in property <bool> kept;
+ callback keep();
  accessible-role: button;
  accessible-label: caption;
+ accessible-description: root.kept ? "Keeping this track" : "";
  accessible-action-default => { if active { hit(); } }
  property <bool> transport: root.height > 30px;
  property <bool> highlighted: touch.has-hover || focus.has-focus;
@@ -45,7 +49,7 @@ component KeyButton inherits Rectangle {
  if Theme.agari && transport && root.primary: Image {width: 80px; height: 36px; source: @image-url("src/agari/horns-edge.svg"); colorize: root.rim;}
  if Theme.agari && transport && root.primary: Image {width: 80px; height: 36px; source: @image-url("src/agari/horns.svg");}
  if Theme.agari && transport && root.primary: Rectangle {
-     y: 5px; width: 28px; height: 28px; border-radius: 14px; border-width: 1px; border-color: root.rim;
+     y: 5px; width: 28px; height: 28px; border-radius: 14px; border-width: root.kept ? 2px : 1px; border-color: root.kept ? #ffd84a : root.rim;
      background: touch.pressed ? Theme.c.pressed : root.highlighted ? Theme.c.hot : Theme.c.accent;
  }
  if Theme.agari && transport && !root.primary: Rectangle {
@@ -79,12 +83,20 @@ component KeyButton inherits Rectangle {
      }
  }
  if root.height > 30px: Image {y: Theme.agari && root.primary ? 9px : 8px; width: 20px; height: 20px; colorize: root.ink; source: root.caption == "Play" ? @image-url("src/play.svg") : root.caption == "Next" ? @image-url("src/next.svg") : root.caption == "Stop" ? @image-url("src/stop.svg") : root.caption == "Playlist" ? @image-url("src/list.svg") : root.caption == "Collapse" ? @image-url("src/up.svg") : @image-url("src/settings.svg");}
+ if root.kept && !Theme.agari: Image {x: Theme.ivy ? 54px : 57px; y: Theme.amp ? 10px : 11px; width: 14px; height: 14px; source: Theme.light ? @image-url("src/keep/pin.svg") : Theme.amp ? @image-url("src/keep/lamp.svg") : Theme.ivy ? @image-url("src/keep/leaf.svg") : Theme.momo ? @image-url("src/keep/heart.svg") : @image-url("src/keep/lock.svg");}
+ // Agari wears a jewel on her forehead, between the horns, and a gold ring.
+ if root.kept && Theme.agari: Image {x: 33px; y: 0px; width: 14px; height: 13px; source: @image-url("src/keep/jewel.svg");}
  if root.caption == "Reload": Image {width: 16px; height: 16px; colorize: root.ink; source: @image-url("src/reload.svg");}
  if root.height <= 30px && root.caption != "Reload": Text {text: root.caption; color: root.ink; font-weight: 600; horizontal-alignment: center; vertical-alignment: center;}
  focus := FocusScope {enabled: root.active && root.caption != "Playlist" && root.caption != "Settings" && root.caption != "Collapse"; key-pressed(e) => {
- if e.text == Key.Return || e.text == " " {root.hit();return accept;} return reject;
+ if e.text == Key.Return || e.text == " " {root.hit();return accept;}
+ if root.caption == "Next" && (e.text == "k" || e.text == "K") {if !e.repeat {root.keep();} return accept;} return reject;
  }}
- touch := TouchArea {enabled: root.active; mouse-cursor: pointer; clicked => {root.hit();}}
+ touch := TouchArea {enabled: root.active; mouse-cursor: pointer; clicked => {root.hit();}
+ pointer-event(e) => {
+ if root.caption == "Next" && e.kind == PointerEventKind.up && e.button == PointerEventButton.right
+    && self.mouse-x >= 0 && self.mouse-x < self.width && self.mouse-y >= 0 && self.mouse-y < self.height {root.keep();}
+ }}
 }
 component Rail inherits Rectangle {
  in property <float> val;
@@ -146,6 +158,9 @@ export component Player inherits Window {
  in-out property <float> level;
  in-out property <bool> playing;
  in-out property <bool> pinned;
+ // Never saved: a new launch and a stop both start without it.
+ in-out property <bool> kept;
+ callback toggle-keep();
  callback toggle-pin();
  pure callback full-title(string,float) -> image;
  property <image> title-image: root.playing ? root.full-title(root.track,1px / 1phx) : root.label(root.track == "Stopped" ? "Loop Music Player" : root.track,174,true,1px / 1phx);
@@ -183,7 +198,7 @@ export component Player inherits Window {
  if Theme.agari: Rectangle {y: 23px; height: 1px; background: Theme.c.frame;}
  }
  if Theme.agari: Rectangle {x: 80px; y: 24px; width: 160px; height: 36px; background: @linear-gradient(90deg, #211738, #40316b, #211738);}
- KeyButton {x: 0; y: 24px; width: 80px; height: 36px; primary: true; caption: root.playing ? "Next" : "Play"; hit => {if root.folder == "" {root.choose();} else {root.start();}}}
+ KeyButton {x: 0; y: 24px; width: 80px; height: 36px; primary: true; caption: root.playing ? "Next" : "Play"; kept: root.kept; keep => {root.toggle-keep();} hit => {if root.folder == "" {root.choose();} else {root.start();}}}
  KeyButton {x: 80px; y: 24px; width: 80px; height: 36px; active: root.playing; caption: "Stop"; hit => {root.halt();}}
  KeyButton {x: 160px; y: 24px; width: 80px; height: 36px; caption: root.panel == 0 ? "Playlist" : root.panel == 1 ? "Settings" : "Collapse"; hit => {root.panel = mod(root.panel + 1,3); if root.panel == 1 {root.offset = 0;root.refresh();} root.resize-panel(root.panel-height / 1px);}}
 
@@ -410,7 +425,19 @@ struct Playback {
     output: (OutputStream, rodio::OutputStreamHandle),
     queue: Queue,
     started: Instant,
+    // Where the interval began, in seconds since the track started.
+    since: f32,
     fade: f32,
+}
+fn interval_over(t: f32, since: f32, minutes: i32, kept: bool) -> bool {
+    !kept && t - since >= minutes as f32 * 60.
+}
+fn halt(state: &mut Option<Playback>, ui: &Player) {
+    state.take();
+    ui.set_scroll_pixels(0);
+    ui.set_playing(false);
+    ui.set_kept(false);
+    ui.set_track("Stopped".into());
 }
 fn fade_tenths(value: i32) -> i32 {
     value.clamp(0, 50)
@@ -495,9 +522,15 @@ impl Playback {
             output,
             queue,
             started: Instant::now(),
+            since: 0.,
             fade,
         });
         Ok(())
+    }
+    /// Keeps the current track until switched off, which starts a new interval.
+    fn toggle_keep(&mut self, ui: &Player) {
+        self.since = self.started.elapsed().as_secs_f32();
+        ui.set_kept(!ui.get_kept());
     }
     fn tick(&mut self, ui: &Player) -> bool {
         let t = self.started.elapsed().as_secs_f32();
@@ -517,7 +550,9 @@ impl Playback {
         if let Some(trace) = self.trace.as_mut() {
             trace.report(&self.current, self.old.as_ref(), t);
         }
-        self.current.empty() || (self.queue.can_switch() && t >= ui.get_minutes() as f32 * 60.)
+        self.current.empty()
+            || (self.queue.can_switch()
+                && interval_over(t, self.since, ui.get_minutes(), ui.get_kept()))
     }
 }
 // DWM clips the outer corners. Keep the frameless window unchanged if unsupported.
@@ -745,12 +780,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     ui.on_halt({
         let w = ui.as_weak();
+        move || halt(&mut playback.borrow_mut(), &w.unwrap())
+    });
+    ui.on_toggle_keep({
+        let w = ui.as_weak();
+        let state = state.clone();
         move || {
-            playback.borrow_mut().take();
-            let ui = w.unwrap();
-            ui.set_scroll_pixels(0);
-            ui.set_playing(false);
-            ui.set_track("Stopped".into());
+            if let Some(p) = state.borrow_mut().as_mut() {
+                p.toggle_keep(&w.unwrap());
+            }
         }
     });
     ui.on_save({
@@ -855,6 +893,96 @@ mod tests {
         assert_eq!(scroll_position(5., 48., 1.), 0);
     }
     #[test]
+    fn keeping_stops_the_interval() {
+        // Not kept: switches when the interval ends.
+        assert!(!interval_over(599., 0., 10, false));
+        assert!(interval_over(600., 0., 10, false));
+        // Kept: never switches, however long it has been.
+        assert!(!interval_over(600., 60., 10, true));
+        assert!(!interval_over(7. * 86400., 60., 10, true));
+        // Released two hours in: a whole interval starts there.
+        assert!(!interval_over(7200., 7200., 10, false));
+        assert!(!interval_over(7799., 7200., 10, false));
+        assert!(interval_over(7800., 7200., 10, false));
+    }
+    struct Headless;
+    impl slint::platform::Platform for Headless {
+        fn create_window_adapter(
+            &self,
+        ) -> Result<Rc<dyn slint::platform::WindowAdapter>, slint::PlatformError> {
+            Ok(slint::platform::software_renderer::MinimalSoftwareWindow::new(Default::default()))
+        }
+    }
+    #[test]
+    fn next_button_keeps_on_right_click_or_k() {
+        use slint::platform::{PointerEventButton as Button, WindowEvent as Event};
+        slint::platform::set_platform(Box::new(Headless)).unwrap();
+        let ui = Player::new().unwrap();
+        let log = Rc::new(RefCell::new(String::new()));
+        ui.on_start({
+            let log = log.clone();
+            move || log.borrow_mut().push('n')
+        });
+        ui.on_halt({
+            let log = log.clone();
+            move || log.borrow_mut().push('s')
+        });
+        ui.on_toggle_keep({
+            let log = log.clone();
+            move || log.borrow_mut().push('k')
+        });
+        ui.set_folder("music".into());
+        ui.show().unwrap();
+        ui.window().set_size(slint::LogicalSize::new(244., 64.));
+        let send = |event| ui.window().dispatch_event(event);
+        let click = |button, x, release_x| {
+            let at = |x| slint::LogicalPosition::new(x, 42.);
+            send(Event::PointerMoved { position: at(x) });
+            send(Event::PointerPressed {
+                position: at(x),
+                button,
+            });
+            send(Event::PointerMoved {
+                position: at(release_x),
+            });
+            send(Event::PointerReleased {
+                position: at(release_x),
+                button,
+            });
+        };
+        let key = |text: &str| {
+            send(Event::KeyPressed { text: text.into() });
+            send(Event::KeyReleased { text: text.into() });
+        };
+        let took = || log.borrow_mut().split_off(0);
+        // Stopped: only the left button acts.
+        click(Button::Right, 42., 42.);
+        click(Button::Left, 42., 42.);
+        assert_eq!(took(), "n");
+        ui.set_playing(true);
+        click(Button::Right, 42., 42.);
+        click(Button::Left, 42., 42.);
+        click(Button::Middle, 42., 42.);
+        assert_eq!(took(), "kn");
+        // Dragging off the button cancels, and the other buttons ignore a right click.
+        click(Button::Right, 42., 130.);
+        click(Button::Right, 122., 122.);
+        click(Button::Right, 202., 202.);
+        assert_eq!(took(), "");
+        // Tab goes to the window buttons first, then to Next and Stop.
+        send(Event::WindowActiveChanged(true));
+        let mut order = String::new();
+        for _ in 0..4 {
+            key("\t");
+            key("k");
+            key(" ");
+            order += &took();
+            order.push('|');
+        }
+        assert_eq!(order, "||kn|s|");
+        assert_eq!(ui.window().size(), slint::PhysicalSize::new(244, 64));
+    }
+    #[test]
     fn linear_fade() {
         assert_eq!(fade_tenths(599), 50);
         assert_eq!(fade_tenths(-1), 0);
@@ -915,18 +1043,7 @@ mod tests {
     fn playback_smoke() {
         // macOS requires winit on the main thread, but libtest runs on a worker.
         #[cfg(target_os = "macos")]
-        {
-            use slint::platform::{self, software_renderer::MinimalSoftwareWindow};
-            struct TestPlatform;
-            impl platform::Platform for TestPlatform {
-                fn create_window_adapter(
-                    &self,
-                ) -> Result<Rc<dyn platform::WindowAdapter>, slint::PlatformError> {
-                    Ok(MinimalSoftwareWindow::new(Default::default()))
-                }
-            }
-            platform::set_platform(Box::new(TestPlatform)).unwrap();
-        }
+        slint::platform::set_platform(Box::new(Headless)).unwrap();
         #[cfg(windows)]
         slint::BackendSelector::new()
             .backend_name("winit".into())
@@ -991,6 +1108,39 @@ mod tests {
         p.started -= Duration::from_millis(2500);
         p.tick(&ui);
         assert!(p.old.is_none());
+        // Keep the track: the interval passes without a switch.
+        let minutes = |n: u64| Duration::from_secs(60 * n);
+        p.toggle_keep(&ui);
+        assert!(ui.get_kept());
+        p.started -= minutes(300);
+        assert!(!p.tick(&ui));
+        // Next and the list still switch, and the new track is kept as well.
+        let track = ui.get_track();
+        Playback::advance(&mut state, &ui).unwrap();
+        assert_ne!(ui.get_track(), track);
+        let p = state.as_mut().unwrap();
+        p.started -= minutes(300);
+        assert!(ui.get_kept() && !p.tick(&ui));
+        Playback::play(&mut state, &ui, Some("short.mp3")).unwrap();
+        let p = state.as_mut().unwrap();
+        p.started -= minutes(300);
+        assert!(ui.get_kept() && !p.tick(&ui));
+        // Releasing starts a whole interval from that moment.
+        p.toggle_keep(&ui);
+        assert!(!ui.get_kept() && !p.tick(&ui));
+        p.started -= Duration::from_secs(58);
+        assert!(!p.tick(&ui));
+        p.started -= Duration::from_secs(2);
+        assert!(p.tick(&ui));
+        // Stopping releases it, so the next start switches as usual.
+        p.toggle_keep(&ui);
+        halt(&mut state, &ui);
+        assert!(!ui.get_kept() && !ui.get_playing() && state.is_none());
+        Playback::advance(&mut state, &ui).unwrap();
+        let p = state.as_mut().unwrap();
+        assert!(!p.tick(&ui));
+        p.started -= minutes(1);
+        assert!(p.tick(&ui));
         ui.hide().unwrap();
     }
 }
