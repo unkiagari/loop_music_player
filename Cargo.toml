@@ -1,10 +1,11 @@
 [package]
 name="loop_music_player"
-version="2.1.0"
+version="2.2.0"
 edition="2021"
 
 [dependencies]
 lewton="0.10.2"
+ebur128="0.1.11"
 raw-window-handle="0.6"
 slint={version="=1.13.1",default-features=false,features=["std","raw-window-handle-06","backend-winit","renderer-software","compat-1-2"]}
 rodio={version="0.20.1",default-features=false,features=["minimp3","wav"]}
@@ -14,7 +15,7 @@ serde={version="1",features=["derive"]}
 serde_json="1"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys={version="0.59",features=["Win32_UI_WindowsAndMessaging","Win32_Graphics_Dwm","Win32_Graphics_Gdi","Win32_Foundation"]}
+windows-sys={version="0.59",features=["Win32_UI_WindowsAndMessaging","Win32_Graphics_Dwm","Win32_Graphics_Gdi","Win32_Foundation","Win32_System_Threading"]}
 
 [build-dependencies]
 cc="1"
