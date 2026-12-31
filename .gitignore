@@ -10,3 +10,4 @@ Desktop.ini
 *.mp3
 *.ogg
 *.wav
+!/src/testdata/*.ogg

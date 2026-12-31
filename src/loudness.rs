@@ -20,7 +20,9 @@ use std::{
 const TARGET_LUFS: f32 = -18.;
 // Raising a track stops here. Lowering one is never limited.
 const CEILING_DB: f32 = -1.;
-const VERSION: u32 = 1;
+// Raise this when measuring changes, so that stored values are not used any more.
+// 2: loop tails count as they are heard over ten minutes.
+const VERSION: u32 = 2;
 const MAX_TRACKS: usize = 5000;
 
 /// The gain factor for a change in dB. `peak` is linear, 1 being full scale.
@@ -278,6 +280,8 @@ fn decode_text(data: &[u8]) -> String {
 #[derive(Default)]
 struct Meter {
     ebu: Option<EbuR128>,
+    // Finished stretches and how often each is heard.
+    parts: Vec<(EbuR128, u64)>,
     rate: u32,
     channels: u32,
     peak: u16,
@@ -286,12 +290,9 @@ struct Meter {
     longer: bool,
 }
 impl Meter {
-    fn note_peak(&mut self, pcm: &[i16]) {
-        self.peak = pcm.iter().fold(self.peak, |p, s| p.max(s.unsigned_abs()));
-    }
     fn add(&mut self, pcm: &[i16], rate: u32, channels: u32) -> Option<()> {
-        if (rate, channels) != (self.rate, self.channels) {
-            self.longer |= self.rate != 0;
+        if self.ebu.is_none() || (rate, channels) != (self.rate, self.channels) {
+            self.longer |= self.ebu.is_some();
             (self.rate, self.channels) = (rate, channels);
             let ebu = match &mut self.ebu {
                 Some(e) => {
@@ -305,7 +306,7 @@ impl Meter {
                 ebu.set_channel(0, Channel::DualMono).ok()?;
             }
         }
-        self.note_peak(pcm);
+        self.peak = pcm.iter().fold(self.peak, |p, s| p.max(s.unsigned_abs()));
         self.ebu.as_mut()?.add_frames_i16(pcm).ok()?;
         if !self.longer {
             self.head.extend_from_slice(pcm);
@@ -316,16 +317,34 @@ impl Meter {
         }
         Some(())
     }
+    /// Starts another stretch right after `before`, the last 0.4 s of the one before, so
+    /// that the measuring windows across the cut are not lost.
+    fn resume(&mut self, before: &[i16], rate: u32, channels: u32) -> Option<()> {
+        let warm_up = before.len() / 4 / channels as usize * channels as usize;
+        self.add(&[], rate, channels)?;
+        let ebu = self.ebu.as_mut()?;
+        ebu.seed_frames_i16(&before[..warm_up]).ok()?;
+        ebu.add_frames_i16(&before[warm_up..]).ok()
+    }
+    /// Ends a stretch that is heard this many times.
+    fn close(&mut self, times: u64) {
+        self.parts.extend(self.ebu.take().map(|e| (e, times)));
+    }
     fn finish(mut self) -> Option<Measured> {
+        self.close(1);
         // A very short track is measured the way it is heard: looping.
-        if !self.longer && !self.head.is_empty() {
-            let ebu = self.ebu.as_mut()?;
+        if !self.longer && !self.head.is_empty() && self.parts.len() == 1 {
+            let ebu = &mut self.parts[0].0;
             let frames = self.head.len() / self.channels as usize;
             for _ in 0..(self.rate as usize).div_ceil(frames) {
                 ebu.add_frames_i16(&self.head).ok()?;
             }
         }
-        let lufs = self.ebu.and_then(|e| e.loudness_global().ok());
+        let heard = self
+            .parts
+            .iter()
+            .flat_map(|(ebu, times)| (0..*times).map(move |_| ebu));
+        let lufs = EbuR128::loudness_global_multiple(heard).ok();
         Some(Measured {
             // Silence gives minus infinity.
             lufs: lufs.map(|l| l as f32).filter(|l| (-70. ..=10.).contains(l)),
@@ -341,8 +360,13 @@ fn measure(path: &Path, live: &dyn Fn() -> bool) -> Option<Measured> {
         // The player's own stream, so that overlapping loop tails count towards the peak.
         let mut ogg = Vorbis::open_quietly(path)?;
         let (rate, channels) = (ogg.sample_rate(), ogg.channels() as u32);
-        let (once, tails) = ogg.span();
-        for (mut left, first) in [(once, true), (tails, false)] {
+        let stretches = ogg.stretches();
+        let overlap = rate as usize * 2 / 5 * channels as usize;
+        let mut before = vec![];
+        for &(mut left, times) in stretches.iter().filter(|s| s.0 > 0) {
+            if !before.is_empty() {
+                meter.resume(&before, rate, channels)?;
+            }
             while left > 0 {
                 if !live() {
                     return None;
@@ -354,12 +378,13 @@ fn measure(path: &Path, live: &dyn Fn() -> bool) -> Option<Measured> {
                 if pcm.len() < n as usize * channels as usize {
                     return None;
                 }
-                if first {
-                    meter.add(&pcm, rate, channels)?;
-                } else {
-                    meter.note_peak(&pcm);
+                meter.add(&pcm, rate, channels)?;
+                if stretches.len() > 1 {
+                    before.extend_from_slice(&pcm);
+                    before.drain(..before.len().saturating_sub(overlap));
                 }
             }
+            meter.close(times);
         }
         return meter.finish();
     }
@@ -561,11 +586,15 @@ mod tests {
     fn db(factor: f32) -> f32 {
         20. * factor.log10()
     }
-    /// What the player's sink puts out: loudness and peak in dB.
+    /// What the player's sink puts out: loudness and peak in dB. That is one pass, or
+    /// ten minutes if a loop tail makes the later passes sound different.
     fn heard(path: &Path, gain: f32) -> (f32, f32) {
         let frames = if path.extension().unwrap() == "ogg" {
-            let (once, tails) = Vorbis::open(path).unwrap().span();
-            (once + 2 * tails) as usize
+            let ogg = Vorbis::open(path).unwrap();
+            match ogg.stretches()[..] {
+                [(once, _)] => once as usize,
+                _ => 600 * ogg.sample_rate() as usize,
+            }
         } else {
             let d = Decoder::new(BufReader::new(File::open(path).unwrap())).unwrap();
             let channels = d.channels() as usize;
@@ -692,6 +721,33 @@ mod tests {
         let (lufs, peak) = heard(&path, gain);
         assert!((peak + 1.).abs() < 0.01 && lufs < -30., "{lufs} {peak}");
     }
+    /// Both files get much louder or softer after the first pass. `short` has a loop of
+    /// 0.6 s under a tail of 3 s, `long` a loop of 11 s, a soft intro and a loud tail.
+    #[test]
+    fn loop_tails_count_as_heard() {
+        let dir = folder("tails");
+        let mut w = worker(&dir);
+        for (name, bytes, laps) in [
+            (
+                "short.ogg",
+                &include_bytes!("testdata/looptail-short.ogg")[..],
+                2,
+            ),
+            ("long.ogg", include_bytes!("testdata/looptail-long.ogg"), 4),
+        ] {
+            let path = dir.join(name);
+            fs::write(&path, bytes).unwrap();
+            assert_eq!(Vorbis::open(&path).unwrap().stretches().len(), laps);
+            let gain = gain_of(&mut w, &path);
+            let (lufs, peak) = heard(&path, gain);
+            println!(
+                "{name}: {:+.2} dB -> {lufs:.2} LUFS, peak {peak:.2}",
+                db(gain)
+            );
+            assert!((lufs + 18.).abs() < 0.1, "{name}: {lufs}");
+            assert!(peak < -1., "{name}: {peak}");
+        }
+    }
     #[test]
     fn silent_short_and_broken_files() {
         let dir = folder("odd");
@@ -728,7 +784,7 @@ mod tests {
         let first = gain_of(&mut w, &path);
         assert!((db(first) + 8.).abs() < 0.1);
         let json: serde_json::Value = serde_json::from_slice(&fs::read(&w.store).unwrap()).unwrap();
-        assert_eq!(json["version"], 1);
+        assert_eq!(json["version"], VERSION);
         let row = json["tracks"][0].as_object().unwrap();
         let mut keys: Vec<_> = row.keys().map(String::as_str).collect();
         keys.sort();
@@ -772,13 +828,23 @@ mod tests {
         let good = fs::read(&store).unwrap();
         let text = String::from_utf8(good.clone()).unwrap();
         let odd = text.replace("\"peak\":", "\"peak\":9");
-        let newer = text.replace("\"version\":1", "\"version\":2");
+        let version = |n: u32| {
+            let changed = text.replace(
+                &format!("\"version\":{VERSION}"),
+                &format!("\"version\":{n}"),
+            );
+            assert_ne!(changed, text);
+            changed.replace("\"lufs\":-", "\"lufs\":-3")
+        };
+        // Values from before measuring changed, and from a later version.
+        let (older, newer) = (version(1), version(VERSION + 1));
         for bytes in [
             &good[..good.len() / 2],
             b"",
             b"\0\xff\xfe",
             b"{}",
             odd.as_bytes(),
+            older.as_bytes(),
             newer.as_bytes(),
         ] {
             fs::write(&store, bytes).unwrap();
@@ -888,29 +954,42 @@ mod tests {
         let mut files = crate::scan(&source);
         files.sort();
         assert!(!files.is_empty());
-        for path in files {
-            let before = (Stamp::of(&path), fs::read(&path).unwrap());
-            let gain = gain_of(&mut w, &path);
-            let (lufs, peak) = heard(&path, gain);
-            let (was, top) = heard(&path, 1.);
-            let name = path.file_stem().unwrap().to_str().unwrap();
-            println!(
-                "{:26} {was:7.2} LUFS, peak {top:6.2} -> {:+6.2} dB -> {lufs:7.2} LUFS, peak {peak:6.2}",
-                path.file_name().unwrap().to_str().unwrap(),
-                db(gain)
-            );
-            if let Some((_, tag)) = name.split_once("tag") {
-                assert!((db(gain) - tag.parse::<f32>().unwrap()).abs() < 0.01);
-            } else if gain == 1. {
-                // No room to raise it at all.
-                assert!(top > -1.);
-            } else if gain > 1. && peak > -1.1 {
-                assert!(lufs < -18.);
-            } else {
-                assert!((lufs + 18.).abs() < 0.2);
+        // Ten minutes of decoding per loop: one thread each.
+        std::thread::scope(|scope| {
+            let gains: Vec<_> = files
+                .iter()
+                .map(|path| {
+                    let before = (Stamp::of(path), fs::read(path).unwrap());
+                    let start = Instant::now();
+                    let gain = gain_of(&mut w, path);
+                    let time = start.elapsed();
+                    assert!(before == (Stamp::of(path), fs::read(path).unwrap()));
+                    (path, gain, time)
+                })
+                .collect();
+            for (path, gain, time) in gains {
+                scope.spawn(move || {
+                    let (lufs, peak) = heard(path, gain);
+                    let (was, top) = heard(path, 1.);
+                    let name = path.file_stem().unwrap().to_str().unwrap();
+                    println!(
+                        "{:26} {was:7.2} LUFS, peak {top:6.2} -> {:+6.2} dB -> {lufs:7.2} LUFS, peak {peak:6.2}  ({time:.0?})",
+                        path.file_name().unwrap().to_str().unwrap(),
+                        db(gain)
+                    );
+                    assert!(gain <= 1. || peak < -0.98, "{name}: {peak}");
+                    if let Some((_, tag)) = name.split_once("tag") {
+                        assert!((db(gain) - tag.parse::<f32>().unwrap()).abs() < 0.01);
+                    } else if gain == 1. {
+                        // No room to raise it at all.
+                        assert!(top > -1., "{name}: {top}");
+                    } else if gain > 1. && peak > -1.1 {
+                        assert!(lufs < -18., "{name}: {lufs}");
+                    } else {
+                        assert!((lufs + 18.).abs() < 0.2, "{name}: {lufs}");
+                    }
+                });
             }
-            assert!(gain <= 1. || peak < -0.98);
-            assert!(before == (Stamp::of(&path), fs::read(&path).unwrap()));
-        }
+        });
     }
 }

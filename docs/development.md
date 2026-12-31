@@ -19,9 +19,9 @@ The player streams MP3 and WAV with rodio, and OGG Vorbis with lewton and a boun
 
 **Always on top** is off by default. Turn it on to keep all three views above normal windows. The change takes effect immediately and carries over to the next launch.
 
-**Even volume** plays every track at about -18 LUFS (ITU-R BS.1770) with one fixed gain per track. It never raises a peak above -1 dBFS, overlapping loop tails included. A `REPLAYGAIN_TRACK_GAIN` tag (ID3 TXXX in MP3, Vorbis comment in OGG) takes the place of the measurement. During playback, a low-priority thread measures the next track. An unmeasured track waits up to a second before it starts. If that is not enough, it starts as it is and adjusts once measured. This is on for new users and off for settings saved by 2.1.0 or earlier.
+**Even volume** plays every track at about -18 LUFS (ITU-R BS.1770) with one fixed gain per track. It never raises a peak above -1 dBFS, overlapping loop tails included. A `REPLAYGAIN_TRACK_GAIN` tag (ID3 TXXX in MP3, Vorbis comment in OGG) takes the place of the measurement. During playback, a low-priority thread measures the next track. A track with `LOOPTAIL=1` is measured as it sounds over ten minutes of looping, since its later passes differ from the first. An unmeasured track waits up to a second before it starts. If that is not enough, it starts as it is and adjusts once measured. This is on for new users and off for settings saved by 2.1.0 or earlier.
 
-The measurements are kept in `loudness.json` next to `settings.json`: a format version, then the path, size, modification time, loudness and peak (linear, before any gain) of each track. A track is measured again when its size or time changes. You can delete the file at any time. The player drops deleted tracks when it measures another one in the same folder, and keeps at most 5000. Tracks on a disconnected disk stay. Audio files are only read.
+The measurements are kept in `loudness.json` next to `settings.json`: a format version, then the path, size, modification time, loudness and peak (linear, before any gain) of each track. A track is measured again when its size or time changes, or when a new version of the player measures differently. You can delete the file at any time. The player drops deleted tracks when it measures another one in the same folder, and keeps at most 5000. Tracks on a disconnected disk stay. Audio files are only read.
 
 Under **Style**, choose Mint (default), Light, Amp, Ivy, Momo or Agari. Changing styles keeps playback going. The player remembers your choice on the next launch.
 
@@ -61,7 +61,7 @@ Even volume has two tests that play very quiet tones. The second also needs a fo
     cargo test --release even_volume_playback -- --ignored --nocapture
     cargo test --release measuring_leaves_no_gaps -- --ignored --nocapture
 
-Set `LOUDNESS_TEST_DIR` to that folder. The next test makes no sound. It renders each file with its gain and checks the loudness and peak of the result.
+Set `LOUDNESS_TEST_DIR` to that folder. The next test makes no sound. It renders each file with its gain and checks the loudness and peak of the result, over ten minutes for tracks with `LOOPTAIL=1`.
 
     cargo test --release real_formats -- --ignored --nocapture
 

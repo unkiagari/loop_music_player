@@ -83,16 +83,27 @@ impl Vorbis {
     pub fn open_quietly(path: &Path) -> Option<Self> {
         Self::start(path, true)
     }
-    /// Frames in the first pass, and how many more it takes until every overlap
-    /// of loop tails has been heard.
-    pub fn span(&self) -> (u64, u64) {
-        let lap = self.range.end - self.range.start;
-        let more = if self.tail <= lap {
-            self.tail
-        } else {
-            self.tail.div_ceil(lap).min(16) * lap
-        };
-        (self.range.end, more)
+    /// The track as heard over ten minutes: successive stretches of this stream, in
+    /// frames, and how often each is heard. Loop tails make later passes sound different.
+    pub fn stretches(&self) -> Vec<(u64, u64)> {
+        let Range { start, end } = self.range;
+        let (lap, tail, rate) = (end - start, self.tail, self.rate as u64);
+        if tail == 0 {
+            return vec![(end, 1)];
+        }
+        let fill = |from: u64, lap| (600 * rate).saturating_sub(from).div_ceil(lap);
+        if tail <= lap && lap >= 10 * rate {
+            // Later laps differ only under the tail, so the rest is not decoded twice.
+            // 0.4 s more, the measuring window, keeps the tail out of what follows.
+            let head = (tail + rate * 2 / 5).min(lap);
+            let laps = fill(end, lap);
+            return vec![(start, 1), (head, 1), (lap - head, 1 + laps), (head, laps)];
+        }
+        // Tails pile up over the first laps. From then on all laps are the same, and a
+        // few seconds of them include the seams.
+        let first = end + (tail.div_ceil(lap).min(16) - 1) * lap;
+        let steady = (5 * rate).div_ceil(lap) * lap;
+        vec![(first, 1), (steady, fill(first, steady))]
     }
     fn start(path: &Path, quiet: bool) -> Option<Self> {
         let mut file = File::open(path).ok()?;
