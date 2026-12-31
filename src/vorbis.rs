@@ -68,11 +68,33 @@ pub struct Vorbis {
     channels: u16,
     rx: Receiver<Vec<i16>>,
     chunk: std::vec::IntoIter<i16>,
-    #[cfg(test)]
     pub range: Range<u64>,
+    tail: u64,
+}
+pub fn comments(path: &Path) -> Option<Vec<(String, String)>> {
+    let reader = Reader::new(BufReader::new(File::open(path).ok()?)).ok()?;
+    Some(reader.comment_hdr.comment_list)
 }
 impl Vorbis {
     pub fn open(path: &Path) -> Option<Self> {
+        Self::start(path, false)
+    }
+    /// For measuring: decodes at low priority.
+    pub fn open_quietly(path: &Path) -> Option<Self> {
+        Self::start(path, true)
+    }
+    /// Frames in the first pass, and how many more it takes until every overlap
+    /// of loop tails has been heard.
+    pub fn span(&self) -> (u64, u64) {
+        let lap = self.range.end - self.range.start;
+        let more = if self.tail <= lap {
+            self.tail
+        } else {
+            self.tail.div_ceil(lap).min(16) * lap
+        };
+        (self.range.end, more)
+    }
+    fn start(path: &Path, quiet: bool) -> Option<Self> {
         let mut file = File::open(path).ok()?;
         let (serial, total) = last_page(&mut file)?;
         let reader = Reader::new(BufReader::new(file)).ok()?;
@@ -96,6 +118,9 @@ impl Vorbis {
         std::thread::Builder::new()
             .name("vorbis".into())
             .spawn(move || {
+                if quiet {
+                    crate::loudness::lower_priority();
+                }
                 produce(reader, bounds, tx, &path, tail);
             })
             .ok()?;
@@ -105,8 +130,8 @@ impl Vorbis {
             channels,
             rx,
             chunk,
-            #[cfg(test)]
             range,
+            tail,
         })
     }
 }

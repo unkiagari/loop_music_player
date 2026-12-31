@@ -4,6 +4,14 @@ use std::ffi::c_void;
 extern "C" {
     fn player_round(view: *mut c_void, scale: f64) -> bool;
     fn player_pin(view: *mut c_void, enabled: bool) -> bool;
+    fn pthread_set_qos_class_self_np(class: u32, relative: i32) -> i32;
+}
+
+pub fn lower_priority() {
+    const QOS_CLASS_UTILITY: u32 = 0x11;
+    unsafe {
+        pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
+    }
 }
 
 // Slint calls these on the AppKit main thread. Keep the handle alive for the call.

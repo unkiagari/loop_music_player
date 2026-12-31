@@ -13,6 +13,8 @@ On a Mac, unzip the file and open the app. If macOS blocks it, check the source 
 1. Click **Folder** and pick a folder with MP3, WAV or OGG Vorbis files.
 2. Set **Interval** and **Crossfade**, then press Play.
 3. Use the rightmost button to switch between [the player, playlist and settings](docs/images/agari.png).
+4. Right-click **Next** to stay on a track you like. Right-click again to move on.
+5. Turn on **Even volume** to play loud and quiet tracks at about the same level.
 
 For OGG Vorbis at 44.1 kHz, try `LOOPSTART=44100` and `LOOPLENGTH=88200`. The first second plays once, then the next two seconds loop. Add `LOOPTAIL=1` to let the ending ring out over the next loop.
 

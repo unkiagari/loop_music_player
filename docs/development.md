@@ -19,6 +19,10 @@ The player streams MP3 and WAV with rodio, and OGG Vorbis with lewton and a boun
 
 **Always on top** is off by default. Turn it on to keep all three views above normal windows. The change takes effect immediately and carries over to the next launch.
 
+**Even volume** plays every track at about -18 LUFS (ITU-R BS.1770) with one fixed gain per track. It never raises a peak above -1 dBFS, overlapping loop tails included. A `REPLAYGAIN_TRACK_GAIN` tag (ID3 TXXX in MP3, Vorbis comment in OGG) takes the place of the measurement. During playback, a low-priority thread measures the next track. An unmeasured track waits up to a second before it starts. If that is not enough, it starts as it is and adjusts once measured. This is on for new users and off for settings saved by 2.1.0 or earlier.
+
+The measurements are kept in `loudness.json` next to `settings.json`: a format version, then the path, size, modification time, loudness and peak (linear, before any gain) of each track. A track is measured again when its size or time changes. You can delete the file at any time. The player drops deleted tracks when it measures another one in the same folder, and keeps at most 5000. Tracks on a disconnected disk stay. Audio files are only read.
+
 Under **Style**, choose Mint (default), Light, Amp, Ivy, Momo or Agari. Changing styles keeps playback going. The player remembers your choice on the next launch.
 
 ## Build and test
@@ -51,6 +55,15 @@ To test audio output, put `short.mp3` and `long.mp3` in `target/tones` and run t
     cargo test --release playback_smoke -- --ignored --nocapture
 
 This test checks that playback advances, that the player detects when to switch tracks and that it releases the old sink after the fade. It simulates the switch deadline by adding elapsed time. It also checks keeping a track, changing tracks while keeping, releasing and stopping.
+
+Even volume has two tests that play very quiet tones. The second also needs a folder with at least one MP3, WAV and OGG file each.
+
+    cargo test --release even_volume_playback -- --ignored --nocapture
+    cargo test --release measuring_leaves_no_gaps -- --ignored --nocapture
+
+Set `LOUDNESS_TEST_DIR` to that folder. The next test makes no sound. It renders each file with its gain and checks the loudness and peak of the result.
+
+    cargo test --release real_formats -- --ignored --nocapture
 
 ## Troubleshooting silence
 
